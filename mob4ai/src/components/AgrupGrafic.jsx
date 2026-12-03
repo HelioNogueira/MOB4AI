@@ -1,4 +1,4 @@
-function groupDataByInterval(data, intervalMs = 60000) {
+export function groupDataByInterval(data, intervalMs = 60000) {
   const grouped = new Map();
 
   data.forEach((entry) => {

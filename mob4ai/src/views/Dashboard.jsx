@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { getBatteryData } from "../controllers/batteryController";
 import { getTemperatureData } from "../controllers/temperatureController";
 import BatteryChart from "../components/BatteryChart";
@@ -8,32 +8,51 @@ import TemperatureChart from "../components/TemperatureChart";
 import Sidebar from "../components/Sidebar";
 import styles from "../styles/Dashboard.module.css";
 
-const groupDataByInterval = (data, intervalMs = 10000) => {
+const groupDataByInterval = (data, intervalMs = 60000) => {
   const grouped = new Map();
 
-  data.forEach((entry) => {
+  for (let i = 0; i < data.length; i++) {
+    const entry = data[i];
     const timeGroup = Math.floor(entry.timestamp / intervalMs) * intervalMs;
-    if (!grouped.has(timeGroup)) grouped.set(timeGroup, []);
-    grouped.get(timeGroup).push(entry);
-  });
+    let bucket = grouped.get(timeGroup);
+    if (!bucket) {
+      bucket = {
+        timestamp: timeGroup,
+        count: 0,
+        inst_curr: 0,
+        rem_cap: 0,
+        voltage: 0,
+        battery_level: 0,
+        temp_bat: 0,
+        temp_cpu: 0,
+        battery_status: entry.battery_status,
+        plug_type: entry.plug_type,
+      };
+      grouped.set(timeGroup, bucket);
+    }
+    bucket.count += 1;
+    bucket.inst_curr += entry.inst_curr ?? 0;
+    bucket.rem_cap += entry.rem_cap ?? 0;
+    bucket.voltage += entry.voltage ?? 0;
+    bucket.battery_level += entry.battery_level ?? 0;
+    bucket.temp_bat += entry.temp_bat ?? 0;
+    bucket.temp_cpu += entry.temp_cpu ?? 0;
+  }
 
   const result = [];
-  for (const [timestamp, group] of grouped.entries()) {
-    const avg = (key) =>
-      group.reduce((sum, item) => sum + (item[key] ?? 0), 0) / group.length;
-
+  for (const b of grouped.values()) {
+    const n = b.count || 1;
     result.push({
-      timestamp,
-      formattedTime: new Date(timestamp).toLocaleTimeString("pt-BR"),
-      inst_curr: avg("inst_curr"),
-      rem_cap: avg("rem_cap"),
-      voltage: avg("voltage"),
-      battery_level: avg("battery_level"),
-      battery_status: group[0]?.battery_status,
-      plug_type: group[0]?.plug_type,
-      temp_bat: avg("temp_bat") / 1000,
-      temp_cpu: avg("temp_cpu") / 1000,
-
+      timestamp: b.timestamp,
+      formattedTime: new Date(b.timestamp).toLocaleTimeString("pt-BR"),
+      inst_curr: b.inst_curr / n,
+      rem_cap: b.rem_cap / n,
+      voltage: b.voltage / n,
+      battery_level: b.battery_level / n,
+      battery_status: b.battery_status,
+      plug_type: b.plug_type,
+      temp_bat: b.temp_bat / n,
+      temp_cpu: b.temp_cpu / n,
     });
   }
 
@@ -41,13 +60,76 @@ const groupDataByInterval = (data, intervalMs = 10000) => {
   return result;
 };
 
+const downsampleData = (data, maxPoints = 250) => {
+  if (data.length <= maxPoints) return data;
+
+  const bucketSize = data.length / maxPoints;
+  const sampled = [];
+
+  for (let i = 0; i < maxPoints; i++) {
+    const start = Math.floor(i * bucketSize);
+    const end = Math.min(Math.floor((i + 1) * bucketSize), data.length);
+    if (start >= end) continue;
+
+    let inst_curr = 0;
+    let rem_cap = 0;
+    let voltage = 0;
+    let battery_level = 0;
+    let temp_bat = 0;
+    let temp_cpu = 0;
+    const count = end - start;
+
+    for (let j = start; j < end; j++) {
+      const item = data[j];
+      inst_curr += item.inst_curr ?? 0;
+      rem_cap += item.rem_cap ?? 0;
+      voltage += item.voltage ?? 0;
+      battery_level += item.battery_level ?? 0;
+      temp_bat += item.temp_bat ?? 0;
+      temp_cpu += item.temp_cpu ?? 0;
+    }
+
+    const mid = data[Math.floor((start + end - 1) / 2)];
+    sampled.push({
+      timestamp: mid.timestamp,
+      formattedTime: mid.formattedTime,
+      inst_curr: inst_curr / count,
+      rem_cap: rem_cap / count,
+      voltage: voltage / count,
+      battery_level: battery_level / count,
+      battery_status: mid.battery_status,
+      plug_type: mid.plug_type,
+      temp_bat: temp_bat / count,
+      temp_cpu: temp_cpu / count,
+    });
+  }
+
+  return sampled;
+};
+
+const findClosestByTimestamp = (sortedTemps, targetTs) => {
+  let lo = 0;
+  let hi = sortedTemps.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sortedTemps[mid].timestamp < targetTs) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0) {
+    const prevDiff = Math.abs(sortedTemps[lo - 1].timestamp - targetTs);
+    const currDiff = Math.abs(sortedTemps[lo].timestamp - targetTs);
+    if (prevDiff < currDiff) return sortedTemps[lo - 1];
+  }
+  return sortedTemps[lo];
+};
+
 const mergeDataByTimestamp = (batteryData, tempData) => {
+  if (!tempData.length) return batteryData;
+
+  const sortedTemps = [...tempData].sort((a, b) => a.timestamp - b.timestamp);
+
   return batteryData.map((bat) => {
-    const closestTemp = tempData.reduce((prev, curr) =>
-      Math.abs(curr.timestamp - bat.timestamp) < Math.abs(prev.timestamp - bat.timestamp)
-        ? curr
-        : prev
-    );
+    const closestTemp = findClosestByTimestamp(sortedTemps, bat.timestamp);
     return {
       ...bat,
       temp_bat: closestTemp?.temp_bat,
@@ -57,8 +139,9 @@ const mergeDataByTimestamp = (batteryData, tempData) => {
 };
 
 const Dashboard = () => {
-  const [groupedData, setGroupedData] = useState([]);
+  const [mergedData, setMergedData] = useState([]);
   const [highlightedData, setHighlightedData] = useState(null);
+  const [resolution, setResolution] = useState("auto");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -66,16 +149,17 @@ const Dashboard = () => {
     const fetch = async () => {
       try {
         setLoading(true);
-        const battery = await getBatteryData();
-        const temperature = await getTemperatureData();
+        const [battery, temperature] = await Promise.all([
+          getBatteryData(),
+          getTemperatureData(),
+        ]);
 
         if (!battery.length || !temperature.length) {
           throw new Error("Dados não disponíveis");
         }
 
         const merged = mergeDataByTimestamp(battery, temperature);
-        const grouped = groupDataByInterval(merged);
-        setGroupedData(grouped);
+        setMergedData(merged);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -86,19 +170,89 @@ const Dashboard = () => {
     fetch();
   }, []);
 
-  if (loading) return <p>Carregando dados...</p>;
-  if (error) return <p>Erro ao carregar dados: {error}</p>;
+  const chartData = useMemo(() => {
+    if (!mergedData.length) return [];
+    if (resolution === "10s") return groupDataByInterval(mergedData, 10000);
+    if (resolution === "1m") return groupDataByInterval(mergedData, 60000);
+    if (resolution === "5m") return groupDataByInterval(mergedData, 300000);
+    const grouped = groupDataByInterval(mergedData, 60000);
+    return downsampleData(grouped, 250);
+  }, [mergedData, resolution]);
+
+  useEffect(() => {
+    if (chartData.length > 0) {
+      setHighlightedData(chartData[chartData.length - 1]);
+    }
+  }, [chartData]);
+
+  const hoverRafRef = useRef(null);
+
+  const handleHover = useCallback((point) => {
+    if (hoverRafRef.current) cancelAnimationFrame(hoverRafRef.current);
+    hoverRafRef.current = requestAnimationFrame(() => {
+      setHighlightedData((prev) =>
+        prev?.timestamp === point?.timestamp ? prev : point
+      );
+    });
+  }, []);
+
+  if (loading) {
+    return (
+      <div className={styles.stateScreen}>
+        <div className={styles.spinner} />
+        <p>Carregando dados de telemetria...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={styles.stateScreen}>
+        <div className={styles.errorBox}>
+          <strong>Erro ao carregar dados:</strong> {error}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className={styles.dashboardContainer}>
-      <div className={styles.sidebarWrapper}>
-        <Sidebar data={highlightedData} />
-      </div>
-      <div className={styles.chartWrapper}>
-        <BatteryChart data={groupedData} onHover={setHighlightedData} />
-        <TemperatureChart data={groupedData} onHover={setHighlightedData} />
-        <CpuTempChart data={groupedData} onHover={setHighlightedData} />
-        <CurrentChart data={groupedData} onHover={setHighlightedData} />
+    <div className={styles.pageWrapper}>
+      <header className={styles.topBar}>
+        <div className={styles.brandGroup}>
+          <span className={styles.brandDot} />
+          <div>
+            <h1 className={styles.brandTitle}>MOB4AI Telemetry</h1>
+            <span className={styles.brandSub}>Monitoramento de Bateria &amp; Temperatura</span>
+          </div>
+        </div>
+        <div className={styles.topActions}>
+          <select
+            className={styles.resolutionSelect}
+            value={resolution}
+            onChange={(e) => setResolution(e.target.value)}
+            aria-label="Resolução dos gráficos"
+          >
+            <option value="auto">Otimizado (~250 pts)</option>
+            <option value="5m">Agrupado (5 min)</option>
+            <option value="1m">Agrupado (1 min)</option>
+            <option value="10s">Detalhado (10s)</option>
+          </select>
+          <span className={styles.metaBadge}>
+            {chartData.length.toLocaleString("pt-BR")} pts exibidos
+          </span>
+        </div>
+      </header>
+
+      <div className={styles.dashboardContainer}>
+        <aside className={styles.sidebarWrapper}>
+          <Sidebar data={highlightedData} />
+        </aside>
+        <main className={styles.chartWrapper}>
+          <BatteryChart data={chartData} onHover={handleHover} />
+          <CurrentChart data={chartData} onHover={handleHover} />
+          <TemperatureChart data={chartData} onHover={handleHover} />
+          <CpuTempChart data={chartData} onHover={handleHover} />
+        </main>
       </div>
     </div>
   );

@@ -1,12 +1,14 @@
 const formatDateTime = (timestamp) =>
-  new Date(timestamp).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  new Date(timestamp)
+    .toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+    .replace(", ", " - ");
 
 const UnifiedTooltip = ({ active, payload }) => {
   if (active && payload?.length) {
@@ -14,21 +16,29 @@ const UnifiedTooltip = ({ active, payload }) => {
 
     return (
       <div
+        translate="no"
         style={{
-          background: "#1e1e1e",
-          color: "#fff",
-          padding: 12,
-          border: "1px solid #444",
-          borderRadius: 6,
-          fontSize: 14,
-          boxShadow: "0px 0px 8px rgba(0, 0, 0, 0.3)",
+          background: "#0f172a",
+          color: "#f1f5f9",
+          padding: "12px 14px",
+          border: "1px solid rgba(56, 189, 248, 0.35)",
+          borderRadius: 10,
+          fontSize: 13,
+          lineHeight: 1.6,
+          boxShadow: "0 8px 20px rgba(0, 0, 0, 0.45)",
+          pointerEvents: "none",
         }}
       >
-        <p><strong>Data:</strong> {formatDateTime(d.timestamp)}</p>
-        <p><strong>Corrente Instantânea:</strong> {d.inst_curr?.toFixed(1)} mAh</p>
-        <p><strong>Capacidade:</strong> {d.rem_cap?.toFixed(1)} %</p>
-        <p><strong>Temperatura da Bateria:</strong> {d.temp_bat?.toFixed(1)} °C</p>
-        <p><strong>Temperatura da CPU:</strong> {d.temp_cpu?.toFixed(1)} °C</p>
+        <div style={{ color: "#38bdf8", fontWeight: 600, marginBottom: 6 }}>
+          {formatDateTime(d.timestamp)}
+        </div>
+        <div><strong>Corrente:</strong> {d.inst_curr?.toFixed(1)} mAh</div>
+        <div>
+          <strong>Capacidade:</strong>{" "}
+          {(d.rem_cap <= 100 ? d.rem_cap : d.battery_level)?.toFixed(1)} %
+        </div>
+        <div><strong>Temp. Bateria:</strong> {d.temp_bat?.toFixed(1)} °C</div>
+        <div><strong>Temp. CPU:</strong> {d.temp_cpu?.toFixed(1)} °C</div>
       </div>
     );
   }

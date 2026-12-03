@@ -1,36 +1,24 @@
 import React from "react";
 import styles from "../styles/Sidebar.module.css";
 
-const plugTypeMap = {
-  0: "Unplugged",
-  1: "AC",
-  2: "USB",
-  3: "Wireless",
-};
-
-const batteryStatusMap = {
-  1: "Unknown",
-  2: "Charging",
-  3: "Discharging",
-  4: "Not Charging",
-  5: "Full",
-  6: "Wireless",
+const getStatusClass = (status) => {
+  if (status === "Charging") return styles.statusCharging;
+  if (status === "Discharging") return styles.statusDischarging;
+  if (status === "Full") return styles.statusFull;
+  return "";
 };
 
 const Sidebar = ({ data }) => {
   if (!data) {
-  return (
-    <div style={{
-      width: "100%",
-      textAlign: "center",
-      marginTop: "50px",
-      color: "#fff",
-    }}>
-      <h1>Mob4ai Dashboard</h1>
-    </div>
-  );
-}
-
+    return (
+      <div className={styles.sidebar}>
+        <div className={styles.header}>
+          <h3 className={styles.title}>MOB4AI Dashboard</h3>
+        </div>
+        <p className={styles.hint}>Passe o mouse sobre os gráficos para inspecionar os dados.</p>
+      </div>
+    );
+  }
 
   const {
     timestamp,
@@ -43,26 +31,65 @@ const Sidebar = ({ data }) => {
     temp_cpu,
   } = data;
 
-  const formattedDate = new Date(timestamp).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  const formattedDate = new Date(timestamp)
+    .toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+    .replace(", ", " - ");
 
   return (
     <div className={styles.sidebar}>
-      <h3>Dados Atuais</h3>
-      <p><strong>Data:</strong> {formattedDate}</p>
-      <p><strong>Plug Type:</strong> {plugTypeMap[plug_type] || "N/A"}</p>
-      <p><strong>Status:</strong> {batteryStatusMap[battery_status] || "N/A"}</p>
-      <p><strong>Voltage:</strong> {voltage?.toFixed(0)} mV</p>
-      <p><strong>Corrente Instantânea:</strong> {inst_curr?.toFixed(1)} mAh</p>
-      <p><strong>Capacidade:</strong> {rem_cap?.toFixed(1)} %</p>
-      <p><strong>Temperatura da Bateria:</strong> {temp_bat?.toFixed(1)} °C</p>
-      <p><strong>Temperatura da CPU:</strong> {temp_cpu?.toFixed(1)} °C</p>
+      <div className={styles.header}>
+        <div>
+          <h3 className={styles.title}>Dados do Ponto</h3>
+          <div className={styles.timestamp}>{formattedDate}</div>
+        </div>
+      </div>
+
+      <div className={styles.badgeRow}>
+        <div className={styles.pillCard}>
+          <div className={styles.pillLabel}>Plug Type</div>
+          <div className={styles.pillValue}>{plug_type || "N/A"}</div>
+        </div>
+        <div className={styles.pillCard}>
+          <div className={styles.pillLabel}>Status</div>
+          <div className={`${styles.pillValue} ${getStatusClass(battery_status)}`}>
+            {battery_status || "N/A"}
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.metricsList}>
+        <div className={styles.metricRow}>
+          <span className={styles.metricLabel}>Voltage</span>
+          <span className={styles.metricValue}>{voltage?.toFixed(0)} mV</span>
+        </div>
+        <div className={styles.metricRow}>
+          <span className={styles.metricLabel}>Corrente Instantânea</span>
+          <span className={styles.metricValue}>{inst_curr?.toFixed(1)} mAh</span>
+        </div>
+        <div className={styles.metricRow}>
+          <span className={styles.metricLabel}>Capacidade</span>
+          <span className={styles.metricValue}>
+            {(rem_cap <= 100 ? rem_cap : data.battery_level)?.toFixed(1)} %
+          </span>
+        </div>
+        <div className={styles.metricRow}>
+          <span className={styles.metricLabel}>Temp. Bateria</span>
+          <span className={styles.metricValue}>{temp_bat?.toFixed(1)} °C</span>
+        </div>
+        <div className={styles.metricRow}>
+          <span className={styles.metricLabel}>Temp. CPU</span>
+          <span className={styles.metricValue}>{temp_cpu?.toFixed(1)} °C</span>
+        </div>
+      </div>
+
+      <p className={styles.hint}>Sincronizado ao passar o mouse nos gráficos</p>
     </div>
   );
 };

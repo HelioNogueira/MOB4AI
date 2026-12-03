@@ -18,12 +18,12 @@ export const formatBatteryData = (raw) => {
   return raw.map((item) => ({
     timestamp: item.timestamp,
     formattedTime: new Date(item.timestamp).toLocaleString("pt-BR"),
-    rem_cap: item.rem_cap,
-    inst_curr: item.inst_curr,
-    voltage: (item.voltage / 1000).toFixed(2), 
-    battery_level: item.battery_level,
-    plug_type: plugTypes[item.plug_type],
-    battery_status: batteryStatuses[item.battery_status],
+    rem_cap: Number(item.rem_cap),
+    inst_curr: Number(item.inst_curr),
+    voltage: Number(item.voltage),
+    battery_level: Number(item.battery_level),
+    plug_type: plugTypes[item.plug_type] ?? "Unknown",
+    battery_status: batteryStatuses[item.battery_status] ?? "Unknown",
   }));
 };
 
